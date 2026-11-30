@@ -39,11 +39,8 @@ function xmldb_block_ragflowtutor_upgrade($oldversion) {
             if ($record->configdata === '') {
                 continue;
             }
-            // Restrict unserialize to the expected stdClass (block config) to avoid object injection.
-            $config = unserialize(base64_decode($record->configdata), ['allowed_classes' => ['stdClass']]);
-            if (!is_object($config)) {
-                continue;
-            }
+            // Core's unserialize_object() only ever creates a stdClass, which avoids object injection.
+            $config = unserialize_object(base64_decode($record->configdata));
             if (trim((string) ($config->kbid ?? '')) !== '' && (string) ($config->datasource ?? '') !== 'external') {
                 $config->datasource = 'thiscourse';
                 $DB->set_field('block_instances', 'configdata', base64_encode(serialize($config)), ['id' => $record->id]);
@@ -69,11 +66,8 @@ function xmldb_block_ragflowtutor_upgrade($oldversion) {
             if ($record->configdata === '') {
                 continue;
             }
-            // Restrict unserialize to the expected stdClass (block config) to avoid object injection.
-            $config = unserialize(base64_decode($record->configdata), ['allowed_classes' => ['stdClass']]);
-            if (!is_object($config)) {
-                continue;
-            }
+            // Core's unserialize_object() only ever creates a stdClass, which avoids object injection.
+            $config = unserialize_object(base64_decode($record->configdata));
             if (trim((string) ($config->systeminstruction ?? '')) === trim($olddefault)) {
                 $config->systeminstruction = $newdefault;
                 $DB->set_field('block_instances', 'configdata', base64_encode(serialize($config)), ['id' => $record->id]);
@@ -106,11 +100,8 @@ function xmldb_block_ragflowtutor_upgrade($oldversion) {
             if ($record->configdata === '') {
                 continue;
             }
-            // Restrict unserialize to the expected stdClass (block config) to avoid object injection.
-            $config = unserialize(base64_decode($record->configdata), ['allowed_classes' => ['stdClass']]);
-            if (!is_object($config)) {
-                continue;
-            }
+            // Core's unserialize_object() only ever creates a stdClass, which avoids object injection.
+            $config = unserialize_object(base64_decode($record->configdata));
             if (in_array(trim((string) ($config->systeminstruction ?? '')), array_map('trim', $olddefaults), true)) {
                 $config->systeminstruction = $newdefault;
                 $DB->set_field('block_instances', 'configdata', base64_encode(serialize($config)), ['id' => $record->id]);

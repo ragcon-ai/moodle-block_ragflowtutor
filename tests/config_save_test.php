@@ -66,7 +66,7 @@ final class config_save_test extends \advanced_testcase {
         ]);
 
         $saved = $DB->get_record('block_instances', ['id' => $record->id], 'configdata');
-        $cfg = unserialize(base64_decode($saved->configdata), ['allowed_classes' => ['stdClass']]);
+        $cfg = unserialize_object(base64_decode($saved->configdata));
 
         $this->assertSame('chat-1', $cfg->chatid, 'the assistant binding is kept');
         $this->assertSame('kb-1', $cfg->kbid, 'the block-owned knowledge base id is kept');

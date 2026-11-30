@@ -67,14 +67,11 @@ class manager {
         }
         $context = \context_block::instance($record->id);
         require_capability('block/ragflowtutor:managefiles', $context);
-        // Block config is a Moodle-written stdClass; restrict unserialize to stdClass so a tampered
-        // configdata cannot trigger PHP object-injection gadget chains.
+        // Core's unserialize_object() only ever creates a stdClass, so a tampered configdata cannot trigger
+        // PHP object-injection gadget chains.
         $config = ($record->configdata !== '')
-            ? unserialize(base64_decode($record->configdata), ['allowed_classes' => ['stdClass']])
+            ? unserialize_object(base64_decode($record->configdata))
             : new \stdClass();
-        if (!is_object($config)) {
-            $config = new \stdClass();
-        }
         return [$context, $config];
     }
 
