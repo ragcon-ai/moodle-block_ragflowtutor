@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Multipart upload endpoint: streams a document into a Tutor block's Moodle knowledge base and starts
+ * Multipart upload endpoint: sends a document to a Tutor block's Moodle knowledge base and starts
  * parsing. Used by the block's file manager (fetch + FormData, so large files avoid base64 bloat).
  *
  * @package    block_ragflowtutor
@@ -60,6 +60,9 @@ $limit = \block_ragflowtutor\manager::effective_upload_limit_bytes();
 if ($limit > 0 && (int) $file['size'] > $limit) {
     $sendjson(['ok' => false, 'error' => get_string('uploadtoolarge', 'block_ragflowtutor', display_size($limit))]);
 }
+
+// Do not block the user's other pages during the transfer; manager::upload() limits parallel uploads.
+\core\session\manager::write_close();
 
 $result = \block_ragflowtutor\manager::upload($blockinstanceid, $file['tmp_name'], (string) $file['name']);
 $sendjson($result);

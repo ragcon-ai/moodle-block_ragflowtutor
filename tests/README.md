@@ -1,6 +1,6 @@
 # Tests – block_ragflowtutor
 
-**Plugin version:** `2026090200` (release `0.7.1`) — update this line whenever the tests or the plugin
+**Plugin version:** `2026113001` (release `0.7.2`) — update this line whenever the tests or the plugin
 version change.
 
 PHPUnit tests for this plugin. They run automatically in the bundled **moodle-plugin-ci** GitHub Actions
@@ -18,9 +18,14 @@ as defined in each class). Keep it in sync when tests are added, reordered or ch
 |---|---|---|
 | 1 | `test_run_to_status` | `run_to_status()` maps a RAGflow document run state to a traffic light: DONE or any parsed chunks = green, FAIL/CANCEL = red, otherwise (UNSTART/RUNNING with no chunks) yellow. |
 | 2 | `test_manageable` | `manageable()` allows file management **only** for a Moodle-managed "This course" knowledge base (kbid set + datasource `thiscourse`); every other source (whole KB, this Moodle, external, or no kbid) is not manageable. |
-| 3 | `test_upload_limit_bytes` | `upload_limit_bytes()` converts the stored MB setting to bytes; `0` means unlimited (`0`). |
-| 4 | `test_effective_upload_limit_bytes` | `effective_upload_limit_bytes()` falls back to Moodle's maximum when the block sets no limit, and otherwise never exceeds the smaller of the block limit and Moodle's maximum. |
+| 3 | `test_upload_limit_bytes` | `upload_limit_bytes()` converts the stored MB setting to bytes; `0` (formerly unlimited) and larger values mean the maximum (500 MB). |
+| 4 | `test_effective_upload_limit_bytes` | `effective_upload_limit_bytes()` is the smaller of the block limit and Moodle's maximum. |
 | 5 | `test_status_message` | `status_message()` derives the status-dot hover text: a missing assistant or (for a Moodle KB) a missing/linking knowledge base each take precedence, otherwise a "ready" summary. |
+| 6 | `test_upload_is_streamed` | `upload()` of a 64 MB file (mocked HTTP) sends it completely with less than 8 MB of additional memory. |
+| 7 | `test_upload_releases_locks` | a failed upload releases its locks; the next one works. |
+| 8 | `test_upload_concurrency` | one upload in progress per user and `MAX_SITE_UPLOADS` across the site; a freed slot is usable again. |
+| 9 | `test_seed_readme_is_neutral` | the marker file of a new knowledge base names no person, course or site. |
+| 10 | `test_privacy_compliant` | the plugin is compliant with Moodle's Privacy API. |
 
 ### `behat/tutor_block.feature` — acceptance (`@block_ragflowtutor @javascript`)
 
@@ -34,7 +39,7 @@ configured Moodle (see the [Moodle Behat docs](https://moodledev.io/general/deve
 
 ## Deliberately not covered here (needs integration / a running RAGflow)
 
-- The RAGflow-backed manager methods (`status`, `upload`, `delete`, `reparse`, `download_url`,
+- The other RAGflow-backed manager methods (`status`, `delete`, `reparse`, `download_url`,
   `owns_document`) call the live RAGflow API and are not unit-tested.
 - The external services and the AMD file-manager UI — better suited to Behat.
 - The chat drawer itself lives in the shared provider (`aiprovider_ragflow`) and is covered there.

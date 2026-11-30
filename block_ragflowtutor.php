@@ -305,7 +305,7 @@ class block_ragflowtutor extends block_base {
     /**
      * Create a new RAGflow knowledge base (dataset) + a pure-LLM assistant (RAGflow tenant model defaults),
      * and link the assistant to the KB. RAGflow refuses to link an *empty* (unparsed) dataset, so we upload
-     * a tiny README.md provenance file (course, block, creator, Moodle URL, timestamp), parse it, bind the
+     * a tiny README.md marker file (block id, timestamp), parse it, bind the
      * assistant, then clear the seed's chunks – leaving the README visible in RAGflow but out of retrieval.
      * The parse is awaited briefly; if it exceeds the budget, an ad-hoc task finishes the binding.
      *
@@ -395,27 +395,18 @@ class block_ragflowtutor extends block_base {
     }
 
     /**
-     * Build the small README.md provenance file uploaded into a newly created knowledge base.
+     * Build the small README.md marker file uploaded into a newly created knowledge base. It carries no
+     * personal data, course name or site address.
      *
      * @return string
      */
     protected function build_seed_readme(): string {
-        global $USER, $CFG;
-        $coursename = '';
-        $coursecontext = $this->context->get_course_context(false);
-        if ($coursecontext) {
-            $course = get_course($coursecontext->instanceid);
-            $coursename = format_string($course->fullname, true, ['context' => $coursecontext]);
-        }
         $lines = [
             '# RAGflow Tutor knowledge base',
             '',
-            'Provenance marker created for a RAGflow Tutor block. Its content is not used for answers.',
+            'Marker created for a RAGflow Tutor block. Its content is not used for answers.',
             '',
-            '- Moodle: ' . $CFG->wwwroot,
-            '- Course: ' . ($coursename !== '' ? $coursename : '-'),
             '- Block instance ID: ' . (int) $this->instance->id,
-            '- Created by: ' . fullname($USER),
             '- Created at: ' . date('c'),
             '',
         ];

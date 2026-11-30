@@ -26,7 +26,7 @@ defined('MOODLE_INTERNAL') || die();
 
 if ($ADMIN->fulltree) {
     // Upload limit for documents added to a Moodle-managed knowledge base through the block. Stored in MB;
-    // 0 = unlimited (still bounded by the server's PHP upload limits and RAGflow).
+    // additionally bounded by Moodle's maximum upload size, the server's PHP upload limits and RAGflow.
     $settings->add(new admin_setting_configselect(
         'block_ragflowtutor/uploadlimit',
         get_string('uploadlimit', 'block_ragflowtutor'),
@@ -34,8 +34,7 @@ if ($ADMIN->fulltree) {
         50,
         [
             50 => '50 MB',
-            500 => '500 MB',
-            0 => get_string('uploadunlimited', 'block_ragflowtutor'),
+            \block_ragflowtutor\manager::MAX_UPLOAD_MB => \block_ragflowtutor\manager::MAX_UPLOAD_MB . ' MB',
         ]
     ));
 

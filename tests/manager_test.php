@@ -16,7 +16,9 @@
 
 namespace block_ragflowtutor;
 
+use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Psr\Http\Message\RequestInterface;
 
 /**
  * Unit tests for the Tutor block's file-manager helper logic.
@@ -86,7 +88,7 @@ final class manager_test extends \advanced_testcase {
     }
 
     /**
-     * upload_limit_bytes(): the stored MB setting is converted to bytes; 0 means unlimited (0).
+     * upload_limit_bytes(): the stored MB setting is converted to bytes and never unlimited.
      *
      * @return void
      */
@@ -95,12 +97,13 @@ final class manager_test extends \advanced_testcase {
         set_config('uploadlimit', 50, 'block_ragflowtutor');
         $this->assertSame(50 * 1024 * 1024, manager::upload_limit_bytes());
         set_config('uploadlimit', 0, 'block_ragflowtutor');
-        $this->assertSame(0, manager::upload_limit_bytes(), '0 MB = unlimited');
+        $this->assertSame(500 * 1024 * 1024, manager::upload_limit_bytes(), '0 MB (formerly unlimited) = maximum');
+        set_config('uploadlimit', 9999, 'block_ragflowtutor');
+        $this->assertSame(500 * 1024 * 1024, manager::upload_limit_bytes(), 'never above the maximum');
     }
 
     /**
-     * effective_upload_limit_bytes(): with no block limit it falls back to Moodle's max; with a block limit
-     * it never exceeds the smaller of the block limit and Moodle's max.
+     * effective_upload_limit_bytes(): the smaller of the block limit and Moodle's max.
      *
      * @return void
      */
@@ -109,8 +112,8 @@ final class manager_test extends \advanced_testcase {
         $this->resetAfterTest();
         $CFG->maxbytes = 100 * 1024 * 1024;
 
-        // No block limit -> Moodle's configured maximum.
-        set_config('uploadlimit', 0, 'block_ragflowtutor');
+        // A large block limit -> Moodle's configured maximum.
+        set_config('uploadlimit', 500, 'block_ragflowtutor');
         $this->assertSame(
             (int) get_max_upload_file_size($CFG->maxbytes),
             manager::effective_upload_limit_bytes()
@@ -151,5 +154,143 @@ final class manager_test extends \advanced_testcase {
             get_string('status:readysimple', 'block_ragflowtutor', $ready),
             self::call('status_message', [$base, false])
         );
+    }
+
+    /**
+     * A Tutor block owning the knowledge base kb1, plus an enabled provider; the current user is the admin.
+     *
+     * @return int The block instance id.
+     */
+    private function managed_block(): int {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $DB->insert_record('ai_providers', (object) [
+            'name' => 'RAGflow',
+            'provider' => 'aiprovider_ragflow\\provider',
+            'enabled' => 1,
+            'config' => json_encode(['baseurl' => 'https://ragflow.example.com', 'apikey' => 'k']),
+            'actionconfig' => '{}',
+        ]);
+        $course = $this->getDataGenerator()->create_course();
+        $record = $this->getDataGenerator()->create_block('ragflowtutor', (object) [
+            'parentcontextid' => \context_course::instance($course->id)->id,
+        ]);
+        $config = (object) ['chatid' => 'chat1', 'kbid' => 'kb1', 'datasource' => 'thiscourse'];
+        $DB->set_field('block_instances', 'configdata', base64_encode(serialize($config)), ['id' => $record->id]);
+        return (int) $record->id;
+    }
+
+    /**
+     * upload(): a large file is streamed – the memory needed does not grow with its size.
+     *
+     * @return void
+     */
+    public function test_upload_is_streamed(): void {
+        $blockid = $this->managed_block();
+        $size = 64 * 1024 * 1024;
+        $path = make_request_directory() . '/big.txt';
+        $handle = fopen($path, 'wb');
+        ftruncate($handle, $size);
+        fclose($handle);
+
+        $sent = 0;
+        ['mock' => $mock] = $this->get_mocked_http_client();
+        $mock->append(function (RequestInterface $request) use (&$sent): Response {
+            $body = $request->getBody();
+            while (!$body->eof()) {
+                $sent += strlen($body->read(65536));
+            }
+            return new Response(200, [], json_encode(['code' => 0, 'data' => [['id' => 'doc1']]]));
+        });
+        $mock->append(new Response(200, [], json_encode(['code' => 0])));
+
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $result = manager::upload($blockid, $path, 'big.txt');
+        $used = memory_get_peak_usage() - $before;
+
+        $this->assertSame(['ok' => true, 'error' => '', 'docid' => 'doc1'], $result);
+        $this->assertGreaterThan($size, $sent);
+        $this->assertLessThan(8 * 1024 * 1024, $used);
+    }
+
+    /**
+     * upload(): the locks are released after a failed upload, so the next one works.
+     *
+     * @return void
+     */
+    public function test_upload_releases_locks(): void {
+        $blockid = $this->managed_block();
+        $path = make_request_directory() . '/a.txt';
+        file_put_contents($path, 'a');
+        ['mock' => $mock] = $this->get_mocked_http_client();
+        $mock->append(new Response(500));
+        $mock->append(new Response(200, [], json_encode(['code' => 0, 'data' => [['id' => 'doc1']]])));
+        $mock->append(new Response(200, [], json_encode(['code' => 0])));
+        $this->assertFalse(manager::upload($blockid, $path, 'a.txt')['ok']);
+        $this->assertTrue(manager::upload($blockid, $path, 'a.txt')['ok']);
+    }
+
+    /**
+     * acquire_upload_locks(): one upload per user and a fixed number across the site, without waiting.
+     *
+     * @return void
+     */
+    public function test_upload_concurrency(): void {
+        $this->resetAfterTest();
+        $factory = \core\lock\lock_config::get_lock_factory('block_ragflowtutor_test');
+        $acquire = function () use ($factory, &$locks): string {
+            $locks = [];
+            $method = new \ReflectionMethod(manager::class, 'acquire_upload_locks');
+            return $method->invokeArgs(null, [$factory, &$locks]);
+        };
+        $held = [];
+        for ($i = 0; $i < manager::MAX_SITE_UPLOADS; $i++) {
+            $this->setUser($this->getDataGenerator()->create_user());
+            $this->assertSame('', $acquire());
+            $held[] = $locks;
+            $this->assertSame('uploadbusy', $acquire(), 'a second upload of the same user');
+            $this->assertSame([], $locks);
+        }
+        $this->setUser($this->getDataGenerator()->create_user());
+        $this->assertSame('uploadbusysite', $acquire());
+        $this->assertSame([], $locks);
+
+        // A freed slot is usable again, also by the user just refused.
+        foreach (array_shift($held) as $lock) {
+            $lock->release();
+        }
+        $this->assertSame('', $acquire());
+        $held[] = $locks;
+        foreach (array_merge(...$held) as $lock) {
+            $lock->release();
+        }
+    }
+
+    /**
+     * The marker file of a new knowledge base carries no personal data, course name or site address.
+     *
+     * @return void
+     */
+    public function test_seed_readme_is_neutral(): void {
+        global $CFG, $DB, $USER;
+        $blockid = $this->managed_block();
+        $block = block_instance('ragflowtutor', $DB->get_record('block_instances', ['id' => $blockid]));
+        $readme = (new \ReflectionMethod($block, 'build_seed_readme'))->invoke($block);
+        $course = get_course($block->context->get_course_context()->instanceid);
+        $this->assertStringContainsString((string) $blockid, $readme);
+        $this->assertStringNotContainsString(fullname($USER), $readme);
+        $this->assertStringNotContainsString($course->fullname, $readme);
+        $this->assertStringNotContainsString($CFG->wwwroot, $readme);
+    }
+
+    /**
+     * The plugin is compliant with Moodle's Privacy API.
+     *
+     * @return void
+     */
+    public function test_privacy_compliant(): void {
+        $this->assertTrue((new \core_privacy\manager())->component_is_compliant('block_ragflowtutor'));
     }
 }

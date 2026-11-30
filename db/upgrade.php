@@ -120,5 +120,13 @@ function xmldb_block_ragflowtutor_upgrade($oldversion) {
         upgrade_block_savepoint(true, 2026082011, 'ragflowtutor');
     }
 
+    if ($oldversion < 2026113000) {
+        // The "unlimited" upload limit is gone; it becomes the largest selectable one.
+        if (get_config('block_ragflowtutor', 'uploadlimit') === '0') {
+            set_config('uploadlimit', 500, 'block_ragflowtutor');
+        }
+        upgrade_block_savepoint(true, 2026113000, 'ragflowtutor');
+    }
+
     return true;
 }

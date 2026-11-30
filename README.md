@@ -18,7 +18,7 @@ credentials are configured once and shared across the suite.
   source are shown read-only** — changing them would break retrieval, so a different setup means adding a
   new block.
 * **Course-scoped answers** with optional source links; the conversation lives in the browser.
-* Stores **no personal data of its own**.
+* Stores **no personal data in Moodle** — see *Privacy and GDPR*.
 
 ## Requirements ##
 
@@ -46,7 +46,8 @@ Full setup and usage documentation: <https://docs.ragcon.ai/moodle-ragflow/plugi
 
 ## Privacy and GDPR ##
 
-* Implements the **Moodle Privacy API**: the block stores **no personal data of its own**.
+* Implements the **Moodle Privacy API**: the block itself stores **no personal data in Moodle**. With the optional
+  **RAGflow Dashboard** or the Moodle log option, usage entries that name the user are stored there.
 * A user's question — and any documents you upload to the block's knowledge base — is sent to RAGflow
   through the **RAGflow AI provider** (`aiprovider_ragflow`), which owns the data-processing and GDPR
   handling — see that plugin's *Privacy* section. RAGflow can be **self-hosted or hosted by RAGcon**, so the
@@ -72,6 +73,14 @@ Professional support and web hosting for RAGflow + Moodle are available from **R
 * RAGflow — <https://ragflow.io>
 
 ## Changelog ##
+
+### 0.7.2 ###
+
+* **Security and stability of uploads.** Files are streamed to RAGflow, one upload runs at a time across the
+  site, and the "unlimited" size option is replaced by 500 MB.
+* **Privacy.** New knowledge bases no longer contain names of people, courses or the site in their marker
+  file; the privacy information is extended.
+* **Requires** version 0.7.2 of the RAGflow provider; update both together.
 
 ### 0.7.1 ###
 

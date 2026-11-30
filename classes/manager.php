@@ -25,6 +25,12 @@ namespace block_ragflowtutor;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class manager {
+    /** @var int The largest upload limit that can be configured, in MB. */
+    const MAX_UPLOAD_MB = 500;
+
+    /** @var int Uploads in progress at the same time across the site. RAGflow 0.27 may reject parallel ones. */
+    const MAX_SITE_UPLOADS = 1;
+
     /**
      * The enabled RAGflow provider: [providerid, baseurl, apikey], or [0, '', ''] if none.
      *
@@ -174,7 +180,8 @@ class manager {
     }
 
     /**
-     * Upload a file into the block's Moodle knowledge base and start parsing.
+     * Upload a file into the block's Moodle knowledge base and start parsing. Limited to one upload in
+     * progress per user and MAX_SITE_UPLOADS across the site.
      *
      * @param int $blockinstanceid
      * @param string $tmppath Local path of the uploaded file.
@@ -193,17 +200,70 @@ class manager {
         if ($base === '' || $key === '') {
             return ['ok' => false, 'error' => get_string('noprovider', 'block_ragflowtutor'), 'docid' => ''];
         }
+        $locks = [];
+        $busy = self::acquire_upload_locks(\core\lock\lock_config::get_lock_factory('block_ragflowtutor_upload'), $locks);
+        if ($busy !== '') {
+            return ['ok' => false, 'error' => get_string($busy, 'block_ragflowtutor'), 'docid' => ''];
+        }
+        try {
+            return self::send_file($base, $key, $kbid, $tmppath, $filename);
+        } finally {
+            foreach ($locks as $lock) {
+                $lock->release();
+            }
+        }
+    }
+
+    /**
+     * Reserve the current user's upload and one of the site's upload slots, without waiting.
+     *
+     * @param \core\lock\lock_factory $factory
+     * @param \core\lock\lock[] $locks Receives the locks to release afterwards.
+     * @return string '' on success, else the string identifier of the reason.
+     */
+    protected static function acquire_upload_locks(\core\lock\lock_factory $factory, array &$locks): string {
+        global $USER;
+        $userlock = $factory->get_lock('user' . (int) $USER->id, 0, HOURSECS);
+        if (!$userlock) {
+            return 'uploadbusy';
+        }
+        for ($slot = 1; $slot <= self::MAX_SITE_UPLOADS; $slot++) {
+            $sitelock = $factory->get_lock('slot' . $slot, 0, HOURSECS);
+            if ($sitelock) {
+                $locks = [$sitelock, $userlock];
+                return '';
+            }
+        }
+        $userlock->release();
+        return 'uploadbusysite';
+    }
+
+    /**
+     * Scan a local file, stream it to RAGflow and start parsing.
+     *
+     * @param string $base
+     * @param string $key
+     * @param string $kbid
+     * @param string $tmppath
+     * @param string $filename
+     * @return array {ok: bool, error: string, docid: string}
+     */
+    protected static function send_file(string $base, string $key, string $kbid, string $tmppath, string $filename): array {
         // Moodle antivirus scan (no-op when no antivirus plugin is configured; rejects infected files).
         try {
             \core\antivirus\manager::scan_file($tmppath, $filename, false);
         } catch (\core\antivirus\scanner_exception $e) {
             return ['ok' => false, 'error' => get_string('uploadinfected', 'block_ragflowtutor'), 'docid' => ''];
         }
-        $content = @file_get_contents($tmppath);
-        if ($content === false) {
+        $stream = @fopen($tmppath, 'rb');
+        if ($stream === false) {
             return ['ok' => false, 'error' => get_string('uploadfailed', 'block_ragflowtutor'), 'docid' => ''];
         }
-        $docid = \aiprovider_ragflow\helper::upload_text_document($base, $key, $kbid, clean_filename($filename), $content);
+        $docid = \aiprovider_ragflow\helper::upload_text_document($base, $key, $kbid, clean_filename($filename), $stream);
+        // Guzzle normally closes the stream together with the request.
+        if (is_resource($stream)) {
+            fclose($stream);
+        }
         if ($docid === '') {
             return ['ok' => false, 'error' => get_string('uploadfailed', 'block_ragflowtutor'), 'docid' => ''];
         }
@@ -336,18 +396,18 @@ class manager {
     }
 
     /**
-     * The configured upload limit in bytes (0 = unlimited apart from server limits).
+     * The configured upload limit in bytes; always between 1 MB and MAX_UPLOAD_MB.
      *
      * @return int
      */
     public static function upload_limit_bytes(): int {
         $mb = (int) get_config('block_ragflowtutor', 'uploadlimit');
-        return ($mb > 0) ? $mb * 1024 * 1024 : 0;
+        return (($mb > 0) ? min($mb, self::MAX_UPLOAD_MB) : self::MAX_UPLOAD_MB) * 1024 * 1024;
     }
 
     /**
      * The effective per-file upload ceiling in bytes: the smaller of the block setting and Moodle's own
-     * configured maximum upload size (which already reflects the PHP server limits). 0 = no fixed ceiling.
+     * configured maximum upload size (which already reflects the PHP server limits).
      *
      * @return int
      */
@@ -355,9 +415,6 @@ class manager {
         global $CFG;
         $block = self::upload_limit_bytes();
         $moodle = (int) get_max_upload_file_size($CFG->maxbytes);
-        if ($block <= 0) {
-            return ($moodle > 0) ? $moodle : 0;
-        }
         if ($moodle <= 0) {
             return $block;
         }

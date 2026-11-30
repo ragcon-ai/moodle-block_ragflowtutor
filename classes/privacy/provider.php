@@ -17,19 +17,26 @@
 namespace block_ragflowtutor\privacy;
 
 use core_privacy\local\metadata\collection;
+use core_privacy\local\request\approved_contextlist;
+use core_privacy\local\request\approved_userlist;
+use core_privacy\local\request\contextlist;
+use core_privacy\local\request\userlist;
 
 /**
  * Privacy provider. The block stores no personal data in Moodle itself, but when a knowledge base is
- * managed from the block it sends the uploaded documents and their provenance (the creating user's name,
- * the course name and the Moodle site URL) to the configured external RAGflow service — that transfer is
- * declared here. The chat conversation is handled by the RAGflow AI provider (aiprovider_ragflow), which
- * declares its own privacy metadata.
+ * managed from the block it sends the uploaded documents to the configured external RAGflow service — that
+ * transfer is declared here. The documents are course material without a link to the uploading user, so
+ * there is nothing to export or delete per user. The chat conversation is handled by the RAGflow AI
+ * provider (aiprovider_ragflow), which declares its own privacy metadata.
  *
  * @package    block_ragflowtutor
  * @copyright  2026 RAGcon GmbH <info@ragcon.ai>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class provider implements \core_privacy\local\metadata\provider {
+class provider implements
+    \core_privacy\local\metadata\provider,
+    \core_privacy\local\request\core_userlist_provider,
+    \core_privacy\local\request\plugin\provider {
     /**
      * Describe the data this block transmits to the external RAGflow service.
      *
@@ -42,5 +49,30 @@ class provider implements \core_privacy\local\metadata\provider {
             'creatorname' => 'privacy:metadata:ragflow:creatorname',
         ], 'privacy:metadata:ragflow');
         return $collection;
+    }
+
+    #[\Override]
+    public static function get_contexts_for_userid(int $userid): contextlist {
+        return new contextlist();
+    }
+
+    #[\Override]
+    public static function get_users_in_context(userlist $userlist): void {
+    }
+
+    #[\Override]
+    public static function export_user_data(approved_contextlist $contextlist): void {
+    }
+
+    #[\Override]
+    public static function delete_data_for_all_users_in_context(\context $context): void {
+    }
+
+    #[\Override]
+    public static function delete_data_for_user(approved_contextlist $contextlist): void {
+    }
+
+    #[\Override]
+    public static function delete_data_for_users(approved_userlist $userlist): void {
     }
 }
